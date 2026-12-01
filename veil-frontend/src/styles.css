@@ -707,7 +707,7 @@ h1, h2, h3, p { margin-top: 0; }
   .kpi-grid { grid-template-columns: repeat(2, 1fr); }
 }
 @media (max-width: 680px) {
-  body { min-width: 320px; }
+  body { min-width: 0; }
   .container { width: calc(100% - 38px); }
   .announcement { height: 34px; }
   .announcement-group { min-width: max(100vw, 920px); gap: 22px; padding-inline: 18px; }
@@ -802,6 +802,7 @@ h1, h2, h3, p { margin-top: 0; }
   .catalog-page { padding-top: 47px; padding-bottom: 65px; }
   .page-intro { margin-bottom: 27px; }
   .page-intro h1 { font-size: 66px; }
+  .catalog-page .page-intro h1 { font-size: clamp(48px, 15vw, 64px); line-height: .9; letter-spacing: -.055em; }
   .page-intro > p { font-size: 10px; }
   .catalog-tools { flex-wrap: wrap; gap: 10px 14px; }
   .search-field { width: 100%; }
