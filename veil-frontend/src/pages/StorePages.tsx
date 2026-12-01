@@ -1,7 +1,7 @@
-import { FormEvent, useMemo, useState } from 'react';
+import { FormEvent, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { useMutation, useQuery } from '@tanstack/react-query';
-import { ArrowDown, ArrowLeft, ArrowRight, Check, Minus, Plus, ShoppingBag, Sparkles } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Check, Minus, Plus, ShoppingBag } from 'lucide-react';
 import { toast } from 'sonner';
 import api, { getErrorMessage } from '../lib/api';
 import { useCart } from '../store/cart';
@@ -9,6 +9,20 @@ import type { Category, GiftPackage, Order, OrderStatus, Paginated, Product, Sto
 import { fallbackImage, money, Price } from '../components/Storefront';
 
 const governorates = ['Cairo', 'Giza', 'Alexandria', 'Qalyubia', 'Gharbia', 'Dakahlia', 'Sharqia', 'Monufia', 'Kafr El Sheikh', 'Beheira', 'Damietta', 'Port Said', 'Ismailia', 'Suez', 'Fayoum', 'Beni Suef', 'Minya', 'Assiut', 'Sohag', 'Qena', 'Luxor', 'Aswan', 'Red Sea', 'New Valley', 'Matrouh', 'North Sinai', 'South Sinai'];
+const heroSlides = [
+  {
+    src: 'https://images.pexels.com/photos/5567098/pexels-photo-5567098.jpeg?auto=compress&cs=tinysrgb&w=1600',
+    alt: 'Perfume bottle resting on soft beige fabric',
+  },
+  {
+    src: 'https://images.pexels.com/photos/29395412/pexels-photo-29395412.jpeg?auto=compress&cs=tinysrgb&w=1600',
+    alt: 'Perfume bottle surrounded by softly lit, dark fabric',
+  },
+  {
+    src: 'https://images.pexels.com/photos/35824747/pexels-photo-35824747.jpeg?auto=compress&cs=tinysrgb&w=1600',
+    alt: 'Perfume bottle against a muted rose background',
+  },
+] as const;
 
 function ProductCard({ product, type = 'PRODUCT' }: { product: Product | GiftPackage; type?: 'PRODUCT' | 'PACKAGE' }) {
   const addItem = useCart((state) => state.addItem);
@@ -42,22 +56,23 @@ function ProductCard({ product, type = 'PRODUCT' }: { product: Product | GiftPac
         <img src={image} alt={product.name} loading="lazy" />
         {product.hasActiveDiscount && <span className="sale-tag">A special trace</span>}
         {!inStock && <span className="soldout-tag">Currently unavailable</span>}
-        <span className="card-arrow"><ArrowRight size={17} /></span>
+        <span className="card-arrow" aria-hidden="true">→</span>
       </Link>
       <div className="product-card-copy">
         <div className="product-card-description"><span className="product-kicker">{subline}</span><Link to={type === 'PRODUCT' ? `/products/${product.slug}` : `/packages/${product.slug}`}><h3>{product.name}</h3></Link><p>{product.description}</p>{fragrance && <div className="product-size-pills" aria-label="Available sizes">{fragrance.variants.filter((variant) => variant.isActive).map((variant) => <span key={variant.id}>{variant.size}</span>)}</div>}</div>
         {fragrance ? <div className="price-line"><strong>From {money(fragrance.startingPrice)}</strong>{fragrance.hasActiveDiscount && <span className="discount-note">Sale on selected sizes</span>}</div> : giftSet && <Price price={giftSet.price} effectivePrice={giftSet.effectivePrice} hasActiveDiscount={giftSet.hasActiveDiscount} />}
       </div>
-      <button className="quick-add" disabled={!inStock} onClick={addToBag}><ShoppingBag size={15} /> {inStock ? 'Add to bag' : 'Out of stock'}</button>
+      <button className="quick-add" disabled={!inStock} onClick={addToBag}>{inStock ? 'Add to bag' : 'Out of stock'}</button>
     </article>
   );
 }
 
 function SectionHeading({ eyebrow, title, copy, link, to }: { eyebrow: string; title: string; copy?: string; link?: string; to?: string }) {
-  return <div className="section-heading"><div><span className="eyebrow">{eyebrow}</span><h2>{title}</h2>{copy && <p>{copy}</p>}</div>{link && to && <Link className="text-link" to={to}>{link} <ArrowRight size={15} /></Link>}</div>;
+  return <div className="section-heading"><div><span className="eyebrow">{eyebrow}</span><h2>{title}</h2>{copy && <p>{copy}</p>}</div>{link && to && <Link className="text-link" to={to}>{link} <span aria-hidden="true">→</span></Link>}</div>;
 }
 
 export function HomePage() {
+  const { data: settings } = useQuery({ queryKey: ['settings'], queryFn: async () => (await api.get<StoreSettings>('/settings')) as unknown as StoreSettings });
   const products = useQuery({
     queryKey: ['products', 'featured'],
     queryFn: async () => {
@@ -74,39 +89,181 @@ export function HomePage() {
       return (await api.get<Paginated<GiftPackage>>('/packages', { params: { limit: 3 } })) as unknown as Paginated<GiftPackage>;
     },
   });
-  const heroFallback = useQuery({
-    queryKey: ['products', 'hero-image'],
-    queryFn: async () => (await api.get<Paginated<Product>>('/products', { params: { limit: 1 } })) as unknown as Paginated<Product>,
-    enabled: products.isSuccess && !products.data.items.some((product) => product.images.length > 0),
-  });
-  const heroProduct = products.data?.items.find((product) => product.images.length > 0) || heroFallback.data?.items.find((product) => product.images.length > 0);
+  const [activeHeroSlide, setActiveHeroSlide] = useState(0);
+  const [failedHeroSlides, setFailedHeroSlides] = useState<Set<number>>(() => new Set());
+  const revealRoot = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    const intervalId = window.setInterval(() => {
+      setActiveHeroSlide((current) => (current + 1) % heroSlides.length);
+    }, 7500);
+    return () => window.clearInterval(intervalId);
+  }, [activeHeroSlide]);
+
+  useEffect(() => {
+    const root = revealRoot.current;
+    if (!root) return;
+    const sections = root.querySelectorAll<HTMLElement>('[data-reveal]');
+    if (!('IntersectionObserver' in window)) {
+      sections.forEach((section) => section.classList.add('is-revealed'));
+      return;
+    }
+    const observer = new IntersectionObserver((entries) => {
+      entries.forEach((entry) => {
+        if (entry.isIntersecting) {
+          entry.target.classList.add('is-revealed');
+          observer.unobserve(entry.target);
+        }
+      });
+    }, { threshold: 0.12 });
+    sections.forEach((section) => observer.observe(section));
+    return () => observer.disconnect();
+  }, []);
+
+  const activeSlide = heroSlides[activeHeroSlide];
+  const heroImageUnavailable = failedHeroSlides.has(activeHeroSlide);
+
   return <>
-    <section className="hero">
-      <div className="hero-image">{heroProduct ? <img className="hero-product-image" src={heroProduct.images[0] || fallbackImage} alt={`${heroProduct.name} fragrance`} /> : <div className="hero-image-placeholder" aria-hidden="true"><span>VEIL</span><small>EAU DE PARFUM</small></div>}</div>
-      <div className="hero-content container"><span className="eyebrow">THE ART OF BEING REMEMBERED</span><h1>Leave<em> a trace.</em></h1><p>Some moments are remembered by how they made us feel.<br />Find a fragrance that makes the moment yours.</p><Link className="button button-dark" to="/shop">Find your fragrance <ArrowRight size={16} /></Link><span className="hero-signature">A considered collection by Veil</span></div>
-      <span className="hero-caption">VEIL · EAU DE PARFUM</span><a className="hero-scroll" href="#signature"><ArrowDown size={16} /> Scroll to discover</a>
-    </section>
-    <section className="container section-block" id="signature">
-      <SectionHeading eyebrow="THE VEIL COLLECTION" title="Scent, with a soul." copy="A collection of distinctive compositions, each with its own character and a story only you can finish. Find the notes that feel like you." link="Explore all fragrances" to="/shop" />
-      {products.isLoading ? <div className="loading-grid">{[1, 2, 3, 4].map((n) => <div className="skeleton" key={n} />)}</div> : products.isError ? <ErrorNote message="The collection could not be loaded." /> : products.data?.items.length ? <div className="product-grid">{products.data.items.map((product) => <ProductCard key={product.id} product={product} />)}</div> : <EmptyState text="Our signature collection is being prepared." />}
-    </section>
-    <section className="container story-band">
-      <div className="story-image" aria-label="An original Veil fragrance still life"><span className="story-bottle-mark">VEIL <small>Nº 01</small></span></div>
-      <div className="story-copy"><span className="eyebrow">A STUDY IN PRESENCE</span><h2>Some things are<br /><em>felt, not seen.</em></h2><p>Fragrance has a way of holding a moment. A bright first impression, a softer unfolding, a warmth that stays close. Veil invites you to find the composition that feels unmistakably your own.</p><div className="story-notes"><span><b>01</b> The first impression</span><span><b>02</b> The feeling that unfolds</span><span><b>03</b> The trace that remains</span></div><Link className="text-link" to="/shop">Discover the Veil point of view <ArrowRight size={15} /></Link></div>
-    </section>
-    <section className="container section-block gift-feature">
-      <SectionHeading eyebrow="A GIFT THAT LINGERS" title="The art of giving." copy="For the moments words cannot quite hold. Explore considered fragrance pairings and choose a gift that feels personal, long after it is unwrapped." link="Discover gift sets" to="/packages" />
-      {packages.isLoading ? <div className="loading-grid">{[1, 2, 3].map((n) => <div className="skeleton" key={n} />)}</div> : packages.isError ? <ErrorNote message="Gift sets are temporarily unavailable." /> : packages.data?.items.length ? <div className="product-grid product-grid-three">{packages.data.items.map((pkg) => <ProductCard key={pkg.id} product={pkg} type="PACKAGE" />)}</div> : <EmptyState text="Our gift collection is being prepared." />}
-    </section>
-    <section className="quote-band"><Sparkles size={20} /><p>“A fragrance is a memory in the making.”</p><span>THE VEIL PHILOSOPHY</span></section>
+    <div className="landing-page" ref={revealRoot}>
+      <section className="landing-hero">
+        <div className="landing-hero-copy">
+          <span className="landing-eyebrow">VEIL · NICHE PERFUMERY</span>
+          <h1 className="heading-1">Find a scent.<br />Make it <span>yours.</span></h1>
+          <p className="body-3">Discover a considered collection of fragrances, with bottle sizes to suit the way you wear them.</p>
+          <Link className="landing-primary-cta button-md" to="/shop">Explore fragrances <span aria-hidden="true">→</span></Link>
+          <p className="landing-proof body-6">Cash on delivery <span aria-hidden="true">·</span> Choose your bottle size <span aria-hidden="true">·</span> Track your order</p>
+        </div>
+        <div className="landing-hero-visual">
+          <img
+            key={activeSlide.src}
+            className="landing-hero-image"
+            src={heroImageUnavailable ? fallbackImage : activeSlide.src}
+            alt={heroImageUnavailable ? 'Veil fragrance still life' : activeSlide.alt}
+            onError={() => setFailedHeroSlides((failed) => new Set(failed).add(activeHeroSlide))}
+          />
+          <span className="landing-image-label caption-3">A considered collection by Veil</span>
+          <span className="landing-image-index caption-3">{String(activeHeroSlide + 1).padStart(2, '0')} / THE COLLECTION</span>
+          <div className="landing-image-controls" role="group" aria-label="Hero image selector">
+            {heroSlides.map((slide, index) => (
+              <button
+                key={slide.src}
+                type="button"
+                className={`landing-image-control${index === activeHeroSlide ? ' is-active' : ''}`}
+                aria-label={`Show hero image ${index + 1}`}
+                aria-pressed={index === activeHeroSlide}
+                onClick={() => setActiveHeroSlide(index)}
+              />
+            ))}
+          </div>
+        </div>
+      </section>
+
+      <section className="landing-benefits" aria-label="The Veil experience" data-reveal>
+        <article><span className="landing-benefit-number caption-3">01</span><h2 className="title-2">Choose your size</h2><p className="body-6">See available bottle sizes and prices on every fragrance.</p></article>
+        <article><span className="landing-benefit-number caption-3">02</span><h2 className="title-2">Pay on delivery</h2><p className="body-6">Place your order online and pay when it arrives.</p></article>
+        <article><span className="landing-benefit-number caption-3">03</span><h2 className="title-2">Follow each step</h2><p className="body-6">Use your order number and phone to check its progress.</p></article>
+      </section>
+
+      <section className="container landing-collection" id="signature" data-reveal>
+        <SectionHeading eyebrow="THE VEIL COLLECTION" title="Find your signature." copy="Explore distinctive compositions and choose the size that feels right for you." link="View all fragrances" to="/shop" />
+        {products.isLoading ? <div className="loading-grid">{[1, 2, 3, 4].map((n) => <div className="skeleton" key={n} />)}</div> : products.isError ? <ErrorNote message="The fragrance collection could not be loaded. Please try again." /> : products.data?.items.length ? <div className="product-grid">{products.data.items.map((product) => <ProductCard key={product.id} product={product} />)}</div> : <EmptyState text="The fragrance collection is being prepared." />}
+      </section>
+
+      <TaglineReveal phrase="Leave a trace that feels like you." />
+
+      <section className="landing-story" data-reveal>
+        <div className="landing-story-heading">
+          <span className="landing-eyebrow">THE VEIL POINT OF VIEW</span>
+          <h2 className="heading-2">A fragrance is more than a first impression.</h2>
+        </div>
+        <div className="landing-story-copy">
+          <p className="body-3">It opens with a first note, unfolds into something personal, then stays close long after the moment has passed. Find the composition that feels unmistakably yours.</p>
+          <Link className="landing-text-link button-sm" to="/shop">Find your fragrance <span aria-hidden="true">→</span></Link>
+        </div>
+      </section>
+
+      <section className="container landing-how" data-reveal>
+        <SectionHeading eyebrow="A SIMPLE WAY TO BEGIN" title="Your next signature, in three steps." copy="Take your time exploring. Your order details and delivery total are shown before you place your order." />
+        <div className="landing-steps">
+          <article><span className="landing-step-number">01</span><h3 className="title-1">Explore the collection</h3><p className="body-6">Browse fragrance descriptions and notes to find a scent that speaks to you.</p></article>
+          <article><span className="landing-step-number">02</span><h3 className="title-1">Choose a bottle size</h3><p className="body-6">Select an available size and see its price before adding it to your bag.</p></article>
+          <article><span className="landing-step-number">03</span><h3 className="title-1">Order with confidence</h3><p className="body-6">Confirm your delivery details, pay on arrival, then follow your order online.</p></article>
+        </div>
+      </section>
+
+      <section className="landing-gifts" data-reveal>
+        <div className="container landing-gifts-inner">
+          <div className="landing-gift-copy">
+            <span className="landing-eyebrow">A GIFT THAT LINGERS</span>
+            <h2 className="heading-2">Give a scent worth remembering.</h2>
+            <p className="body-3">Explore fragrance pairings, see the included sizes, and choose a gift set with care.</p>
+            <Link className="landing-secondary-cta button-md" to="/packages">Explore gift sets <span aria-hidden="true">→</span></Link>
+          </div>
+          <div className="landing-gift-products">
+            {packages.isLoading ? <div className="landing-gift-skeleton" aria-label="Loading gift sets" /> : packages.isError ? <ErrorNote message="Gift sets could not be loaded. Please try again." /> : packages.data?.items.length ? packages.data.items.slice(0, 2).map((gift) => <ProductCard key={gift.id} product={gift} type="PACKAGE" />) : <EmptyState text="The gift collection is being prepared." />}
+          </div>
+        </div>
+      </section>
+
+      <section className="container landing-faq" data-reveal>
+        <div className="landing-faq-heading">
+          <span className="landing-eyebrow">GOOD TO KNOW</span>
+          <h2 className="heading-2">A few useful details.</h2>
+        </div>
+        <div className="landing-faq-list">
+          <details><summary className="title-3">How do I choose a fragrance?</summary><p className="body-6">Explore each fragrance description and notes. Product pages show available sizes, prices, and stock before you choose.</p></details>
+          <details><summary className="title-3">Can I choose the bottle size?</summary><p className="body-6">Yes. Choose from the available size options on a fragrance page. Each size has its own price and stock availability.</p></details>
+          <details><summary className="title-3">How do I pay for my order?</summary><p className="body-6">Veil orders use cash on delivery. The amount due is shown in your order summary before you place the order.</p></details>
+          <details><summary className="title-3">How much does delivery cost?</summary><p className="body-6">{settings?.freeShippingThreshold !== null && settings?.freeShippingThreshold !== undefined ? <>The delivery fee is {money(settings.defaultDeliveryFee)}. Orders that meet the {money(settings.freeShippingThreshold)} free delivery threshold have no delivery fee.</> : <>Your delivery fee is shown in the order summary before you place your order.</>}</p></details>
+          <details><summary className="title-3">How can I track my order?</summary><p className="body-6">Open the <Link to="/track">order tracking page</Link> and enter your order number and phone number to see its latest status.</p></details>
+          <details><summary className="title-3">What is included in a gift set?</summary><p className="body-6">Each gift set page lists the included fragrances, their bottle sizes, and quantities.</p></details>
+        </div>
+      </section>
+
+      <section className="landing-final-cta" data-reveal>
+        <span className="landing-eyebrow">YOUR NEXT SIGNATURE STARTS HERE</span>
+        <h2 className="heading-2">Find the scent that stays with you.</h2>
+        <Link className="landing-primary-cta button-md" to="/shop">Explore fragrances <span aria-hidden="true">→</span></Link>
+      </section>
+    </div>
   </>;
+}
+
+function TaglineReveal({ phrase }: { phrase: string }) {
+  const words = phrase.split(' ');
+  const wordRefs = useRef<Array<HTMLSpanElement | null>>([]);
+  const [activeWords, setActiveWords] = useState<Set<number>>(() => new Set());
+
+  useEffect(() => {
+    if (!('IntersectionObserver' in window)) {
+      setActiveWords(new Set(words.map((_, index) => index)));
+      return;
+    }
+    const observers = wordRefs.current.map((word, index) => {
+      if (!word) return null;
+      const observer = new IntersectionObserver(([entry]) => {
+        if (!entry.isIntersecting) return;
+        setActiveWords((current) => new Set(current).add(index));
+        observer.unobserve(word);
+      }, { rootMargin: '-34% 0px -34% 0px', threshold: 0 });
+      observer.observe(word);
+      return observer;
+    });
+    return () => observers.forEach((observer) => observer?.disconnect());
+  }, [phrase, words.length]);
+
+  return <section className="landing-tagline" aria-label={phrase} data-reveal>
+    <p className="landing-tagline-text heading-2" aria-hidden="true">{words.map((word, index) => <span className={`tagline-word${activeWords.has(index) ? ' is-visible' : ''}`} key={`${word}-${index}`} ref={(element) => { wordRefs.current[index] = element; }}>{word}</span>)}</p>
+    <span className="landing-eyebrow">LEAVE A TRACE.</span>
+  </section>;
 }
 
 function ErrorNote({ message }: { message: string }) {
   return <div className="inline-notice">{message}</div>;
 }
 function EmptyState({ text }: { text: string }) {
-  return <div className="empty-state"><Sparkles size={24} /><p>{text}</p></div>;
+  return <div className="empty-state"><span className="empty-mark" aria-hidden="true">VEIL</span><p>{text}</p></div>;
 }
 
 export function ShopPage({ packagesOnly = false }: { packagesOnly?: boolean }) {

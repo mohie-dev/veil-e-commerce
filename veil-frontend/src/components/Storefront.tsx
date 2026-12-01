@@ -17,6 +17,10 @@ export function StoreLayout() {
   const location = useLocation();
   const { data: settings } = useQuery({ queryKey: ['settings'], queryFn: async () => (await api.get<StoreSettings>('/settings')) as unknown as StoreSettings });
   const phoneLink = settings?.phone?.replace(/[^\d+]/g, '');
+  const deliveryAnnouncement = settings?.freeShippingThreshold !== null && settings?.freeShippingThreshold !== undefined
+    ? `COMPLIMENTARY DELIVERY ON ORDERS OVER ${money(settings.freeShippingThreshold)}`
+    : 'CASH ON DELIVERY';
+  const announcementItems = ['VEIL · NICHE PERFUMERY', 'LEAVE A TRACE.', 'CHOOSE YOUR BOTTLE SIZE', deliveryAnnouncement];
 
   useEffect(() => {
     if (!migrationNotice) return;
@@ -26,8 +30,19 @@ export function StoreLayout() {
 
   return (
     <div className="store-shell">
+      <a className="skip-link" href="#main-content">Skip to content</a>
       <header className="site-header">
-        <div className="announcement">COMPLIMENTARY DELIVERY ON ORDERS OVER EGP 1,500</div>
+        <div className="announcement" role="region" aria-label="Veil store announcements" tabIndex={0}>
+          <div className="announcement-track">
+            {[0, 1].map((copy) => (
+              <div className="announcement-group" key={copy} aria-hidden={copy === 1}>
+                {announcementItems.map((item, index) => (
+                  <span className="announcement-item" key={`${item}-${index}`}>{item}<span className="announcement-star" aria-hidden="true">✦</span></span>
+                ))}
+              </div>
+            ))}
+          </div>
+        </div>
         <nav className="nav-wrap container">
           <Link className="brand-mark" to="/" aria-label="Veil home">
             <BrandLogo />
@@ -46,7 +61,7 @@ export function StoreLayout() {
           </button>
         </nav>
       </header>
-      <main key={location.pathname}><Outlet /></main>
+      <main id="main-content" key={location.pathname}><Outlet /></main>
       <footer className="site-footer">
         <div className="container footer-top">
           <div>
