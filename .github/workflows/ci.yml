@@ -1,9 +1,12 @@
-name: CI - Build & Push Docker Image
+name: CI - Build & Push Veil Backend
 
 on:
   push:
     branches:
       - main
+    paths:
+      - 'veil-backend/**'
+      - '.github/workflows/ci.yml'
 
 jobs:
   build-and-push:
@@ -26,8 +29,8 @@ jobs:
       - name: Build and push Docker image
         uses: docker/build-push-action@v6
         with:
-          context: .
-          file: ./Dockerfile
+          context: ./veil-backend
+          file: ./veil-backend/Dockerfile
           push: true
           tags: |
             ${{ secrets.DOCKERHUB_USERNAME }}/veil-backend:latest
